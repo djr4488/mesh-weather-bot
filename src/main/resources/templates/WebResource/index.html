@@ -1,0 +1,140 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{meName} · mesh</title>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+  <link rel="stylesheet" href="/app.css">
+</head>
+<body data-me="{meId}" data-max-bytes="{maxBytes}">
+
+<header class="top">
+  <span class="me"><strong>{meName}</strong> <span class="mono">{meId}</span></span>
+  <span id="conn" class="conn {#if status.ready}on{#else}off{/if}">{#if status.ready}connected{#else if status.connected}loading…{#else}node disconnected{/if}</span>
+  <span><span id="node-count">{nodes.size}</span> nodes · <span id="recent-count">{recentCount}</span> heard in last 15 min</span>
+  <span>channel use <span id="chutil">{chUtil}</span></span>
+</header>
+
+<main class="grid">
+  <section class="map-panel">
+    <div id="map"></div>
+    <div class="legend">
+      <span class="dot fresh"></span> under 15 min
+      <span class="dot recent"></span> under 2 hr
+      <span class="dot old"></span> older
+      <span class="star">★</span> {meName}
+      <span class="muted">· many positions are approximate</span>
+    </div>
+  </section>
+
+  <section class="msg-panel">
+    <nav class="tabs" id="tabs">
+      <button type="button" data-tab="all" class="active">All</button>
+      {#for c in channels}
+      <button type="button" data-tab="ch:{c.index}">{c.name}</button>
+      {/for}
+      <button type="button" data-tab="dm">DMs</button>
+    </nav>
+
+    <ol id="messages" class="messages">
+      {#if messages.isEmpty}
+      <li class="empty">No messages yet. New ones show up here as they arrive.</li>
+      {/if}
+      {#for m in messages}
+      <li class="msg{#if m.outgoing} out{/if}" data-key="{m.fromId}:{m.id}" data-kind="{#if m.direct}dm{#else}ch{/if}"
+          data-channel="{m.channel}" data-from="{m.fromId}" data-to="{m.toId}" data-out="{#if m.outgoing}1{#else}0{/if}">
+        <div class="m-head">
+          <time class="m-time" data-clock="{m.time}"></time>
+          <span class="m-who">{#if m.outgoing}you → {m.toName}{#else}{m.fromName}{#if m.direct} → you{/if}{/if}</span>
+          <span class="m-where">{#if m.direct}{#if m.secure}🔒 {/if}DM{#else}{m.channelName}{/if}{#if m.viaMqtt} · via MQTT{/if}</span>
+        </div>
+        <div class="m-text">{m.text}</div>
+      </li>
+      {/for}
+    </ol>
+
+    <form id="compose" class="compose" autocomplete="off">
+      <div class="dest-row">
+        <span id="dest-chip" class="chip public"><span id="dest-label"></span><button type="button" id="dest-clear" title="Back to the public channel">✕</button></span>
+      </div>
+      <input id="dest-input" list="dest-list" placeholder="Change recipient: type a channel or node name…">
+      <datalist id="dest-list">
+        {#for c in channels}
+        <option value="{c.name} (channel {c.index})" data-dest="ch:{c.index}"></option>
+        {/for}
+        {#for n in nodes}
+        {#if n.id != meId}
+        <option value="{n.name} {n.id}{#if !n.hasPublicKey} (not private){/if}" data-dest="node:{n.id}"></option>
+        {/if}
+        {/for}
+      </datalist>
+      <div class="send-row">
+        <input id="text" placeholder="Type a message…">
+        <button id="send" type="submit">Send</button>
+      </div>
+      <div class="send-meta"><span id="counter">0 / {maxBytes} bytes</span> <span id="send-error" class="error"></span></div>
+    </form>
+  </section>
+
+  <section class="nodes-panel">
+    <div class="nodes-tools">
+      <strong>Nodes</strong>
+      <input id="filter" placeholder="filter by name or id">
+      <label><input type="checkbox" id="only-pos"> only with position</label>
+      <label><input type="checkbox" id="only-24h"> heard in last 24h</label>
+    </div>
+    <div class="table-wrap">
+      <table id="nodes">
+        <thead>
+        <tr>
+          <th data-sort="name">Name</th>
+          <th data-sort="id">ID</th>
+          <th data-sort="hops">Hops</th>
+          <th data-sort="snr">SNR</th>
+          <th data-sort="heard" class="sorted desc">Last heard</th>
+          <th data-sort="hw">Hardware</th>
+          <th data-sort="role">Role</th>
+          <th data-sort="batt">Battery</th>
+          <th></th>
+        </tr>
+        </thead>
+        <tbody>
+        {#for n in nodes}
+        <tr data-id="{n.id}">
+          <td class="c-name">{n.name}</td>
+          <td class="c-id mono">{n.id}</td>
+          <td class="c-hops">{n.hopsText}</td>
+          <td class="c-snr">{n.snrText}</td>
+          <td class="c-heard" data-ago="{n.lastHeardMillis}"></td>
+          <td class="c-hw">{n.hwText}</td>
+          <td class="c-role">{n.roleText}</td>
+          <td class="c-batt">{n.batteryText}</td>
+          <td class="c-act">{#if n.id != meId}<button type="button" class="dm">DM</button>{/if}</td>
+        </tr>
+        {/for}
+        </tbody>
+      </table>
+    </div>
+  </section>
+</main>
+
+<template id="msg-tpl">
+  <li class="msg">
+    <div class="m-head"><time class="m-time"></time> <span class="m-who"></span> <span class="m-where"></span></div>
+    <div class="m-text"></div>
+  </li>
+</template>
+<template id="row-tpl">
+  <tr>
+    <td class="c-name"></td><td class="c-id mono"></td><td class="c-hops"></td><td class="c-snr"></td>
+    <td class="c-heard"></td><td class="c-hw"></td><td class="c-role"></td><td class="c-batt"></td>
+    <td class="c-act"><button type="button" class="dm">DM</button></td>
+  </tr>
+</template>
+
+<script type="application/json" id="nodes-data">{nodesJson.raw}</script>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="/app.js"></script>
+</body>
+</html>

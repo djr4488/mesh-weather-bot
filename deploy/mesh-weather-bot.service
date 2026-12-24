@@ -1,0 +1,14 @@
+[Unit]
+Description=Meshtastic weather bot
+After=network-online.target meshtasticd.service
+Wants=network-online.target
+
+[Service]
+User=YOUR_USER
+WorkingDirectory=/opt/mesh-weather-bot
+ExecStart=/usr/bin/java -Xmx128m -jar /opt/mesh-weather-bot/mesh-weather-bot.jar
+Restart=on-failure
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target
