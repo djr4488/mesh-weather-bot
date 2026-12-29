@@ -106,3 +106,4 @@ td.c-act button { border: 1px solid var(--line); background: #fff; border-radius
   #map { height: 45vh; min-height: 280px; }
   .msg-panel { height: 70vh; }
 }
+#nodes td.c-pos { white-space: nowrap; }

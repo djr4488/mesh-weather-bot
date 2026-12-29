@@ -140,6 +140,7 @@ public class NodeDb {
         Double latitude;
         Double longitude;
         Integer altitude;
+        Integer precisionBits;
         Float snr;
         long lastHeard;
         Integer hopsAway;
@@ -175,9 +176,27 @@ public class NodeDb {
             }
             latitude = pos.getLatitudeI() * 1e-7;
             longitude = pos.getLongitudeI() * 1e-7;
+            precisionBits = pos.getPrecisionBits() != 0
+                    ? pos.getPrecisionBits()
+                    : inferPrecisionBits(pos.getLatitudeI(), pos.getLongitudeI());
             if (pos.hasAltitude()) {
                 altitude = pos.getAltitude();
             }
+        }
+
+        /**
+         * Positions from the radio's stored node list come without precision_bits, but a blurred position
+         * still shows it: the firmware keeps the top {@code bits} bits of each coordinate and then adds
+         * {@code 1 << (31 - bits)} to land in the middle of the grid square, so both coordinates end in a
+         * single 1 bit followed by {@code 31 - bits} zeros. Exact coordinates have no such pattern (two
+         * random values sharing 8+ trailing zeros is a 1-in-65,000 chance), so those count as exact.
+         */
+        static Integer inferPrecisionBits(int latitudeI, int longitudeI) {
+            int zeros = Integer.numberOfTrailingZeros(latitudeI);
+            if (zeros >= 8 && zeros < 31 && zeros == Integer.numberOfTrailingZeros(longitudeI)) {
+                return 31 - zeros;
+            }
+            return 32;
         }
 
         void apply(DeviceMetrics m) {
@@ -195,7 +214,7 @@ public class NodeDb {
         Node snapshot() {
             String name = longName.isBlank() ? defaultName(num) : longName;
             return new Node(num, Node.idOf(num), name, shortName, hwModel, role, hasUser, hasPublicKey,
-                    latitude, longitude, altitude, snr, lastHeard, hopsAway, batteryLevel,
+                    latitude, longitude, altitude, precisionBits, snr, lastHeard, hopsAway, batteryLevel,
                     channelUtilization, airUtilTx, viaMqtt, favorite);
         }
     }

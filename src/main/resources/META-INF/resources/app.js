@@ -37,6 +37,24 @@
   const COLORS = { fresh: '#2e9d4f', recent: '#d99a00', old: '#8a8f98' };
   const hopsText = n => n.hopsAway == null ? '' : String(n.hopsAway);
   const hopsLong = n => n.hopsAway == null ? 'hops unknown' : n.hopsAway === 0 ? 'heard directly' : n.hopsAway + (n.hopsAway === 1 ? ' hop' : ' hops');
+  const hasPos = n => n.latitude != null && n.longitude != null;
+  // Owners can share an approximate position: it is snapped to the centre of a grid square whose size
+  // depends on precisionBits (32 = exact). Same figures as the Java side and the Meshtastic apps.
+  const accuracyMeters = n => {
+    const b = n.precisionBits;
+    if (b == null || b <= 0 || b >= 32) return null;
+    return Math.pow(2, 32 - b) * 1e-7 * 111320 / 2;
+  };
+  const accuracyText = m => {
+    if (m < 1000) return '±' + (m < 100 ? Math.round(m) : Math.round(m / 10) * 10) + ' m';
+    const km = m / 1000;
+    return '±' + (km < 10 ? km.toFixed(1) : Math.round(km)) + ' km';
+  };
+  const posText = n => {
+    if (!hasPos(n)) return 'N/A';
+    const acc = accuracyMeters(n);
+    return n.latitude.toFixed(4) + ', ' + n.longitude.toFixed(4) + (acc == null ? '' : ' ' + accuracyText(acc));
+  };
   const snrText = n => n.snr == null ? '' : n.snr.toFixed(1);
   const battText = n => n.batteryLevel == null ? '' : n.batteryLevel > 100 ? 'powered' : n.batteryLevel + '%';
   const hwText = n => (n.hwModel === 'UNSET' ? '' : n.hwModel) || '';
@@ -55,6 +73,31 @@
     attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
   }).addTo(map);
   const markers = new Map();
+  const circles = new Map(); // accuracy circles, one per node with an approximate position
+  const circleLayer = L.layerGroup().addTo(map);
+  const showCircles = $('#show-accuracy');
+  showCircles.addEventListener('change', () => {
+    if (showCircles.checked) circleLayer.addTo(map); else circleLayer.remove();
+  });
+
+  function upsertCircle(n, color) {
+    let c = circles.get(n.id);
+    const acc = hasPos(n) ? accuracyMeters(n) : null;
+    if (acc == null) {
+      if (c) { c.remove(); circles.delete(n.id); }
+      return;
+    }
+    const ll = [n.latitude, n.longitude];
+    if (!c) {
+      c = L.circle(ll, { radius: acc, weight: 1, fillOpacity: 0.06, interactive: false });
+      circleLayer.addLayer(c);
+      circles.set(n.id, c);
+    } else {
+      c.setLatLng(ll);
+      c.setRadius(acc);
+    }
+    c.setStyle({ color, fillColor: color });
+  }
 
   function popupFor(id) {
     const n = nodes.get(id);
@@ -72,6 +115,11 @@
     if (roleText(n)) more.push('role ' + roleText(n));
     if (battText(n)) more.push('battery ' + battText(n));
     if (n.altitude != null) more.push(n.altitude + ' m');
+    if (hasPos(n)) {
+      const acc = accuracyMeters(n);
+      more.push(acc != null ? 'position approximate, ' + accuracyText(acc)
+        : n.precisionBits >= 32 ? 'position exact' : 'position precision unknown');
+    }
     if (more.length) div.append(el('div', more.join(' · ')));
     if (n.id !== ME) {
       const b = el('button', 'Send DM', 'dm');
@@ -86,6 +134,7 @@
     let m = markers.get(n.id);
     if (n.latitude == null || n.longitude == null) {
       if (m) { m.remove(); markers.delete(n.id); }
+      upsertCircle(n, null);
       return;
     }
     const ll = [n.latitude, n.longitude];
@@ -101,10 +150,9 @@
     } else {
       m.setLatLng(ll);
     }
-    if (m.setStyle) {
-      const c = COLORS[ageClass(n)];
-      m.setStyle({ color: c, fillColor: c });
-    }
+    const color = COLORS[ageClass(n)];
+    if (m.setStyle) m.setStyle({ color, fillColor: color });
+    upsertCircle(n, n.id === ME ? '#f0b429' : color);
   }
 
   function initialView() {
@@ -141,6 +189,7 @@
     $('.c-hw', tr).textContent = hwText(n);
     $('.c-role', tr).textContent = roleText(n);
     $('.c-batt', tr).textContent = battText(n);
+    $('.c-pos', tr).textContent = posText(n);
     tr.classList.toggle('self', n.id === ME);
     tr.classList.toggle('has-pos', n.latitude != null);
   }
@@ -156,7 +205,7 @@
     filterRow(tr);
   }
 
-  const NUMERIC = new Set(['hops', 'snr', 'heard', 'batt']);
+  const NUMERIC = new Set(['hops', 'snr', 'heard', 'batt', 'pos']);
   function applySort() {
     const key = sortKey === 'name' ? 'sname' : sortKey;
     const rows = $$('tr', tbody);
@@ -398,9 +447,9 @@
   }
 
   // ---------- start ----------
+  initialView(); // before adding layers: Leaflet can't style circles on a map that has no view yet
   nodes.forEach(upsertMarker);
   $$('tr', tbody).forEach(tr => { const n = nodes.get(tr.dataset.id); if (n) renderRow(tr, n); });
-  initialView();
   applyTab();
   setDest(defaultDest);
   updateCounter();
@@ -409,7 +458,7 @@
   setInterval(() => {
     refreshTimes();
     updateHeader();
-    nodes.forEach(n => { const m = markers.get(n.id); if (m && m.setStyle) { const c = COLORS[ageClass(n)]; m.setStyle({ color: c, fillColor: c }); } });
+    nodes.forEach(upsertMarker); // recolor markers and circles as nodes age
     if (only24h.checked) filterAll();
   }, 30000);
   connectEvents();

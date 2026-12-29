@@ -102,6 +102,38 @@ class NodeDbTest {
         assertEquals("!0000000a", Node.idOf(10));
     }
 
+    @Test
+    void positionPrecision() {
+        NodeDb db = new NodeDb();
+        Position blurred = Position.newBuilder().setLatitudeI(407500000).setLongitudeI(-739900000)
+                .setPrecisionBits(13).build();
+        db.onPacket(packet(0x0a0b0c0d, PortNum.POSITION_APP, blurred.toByteString(), 3, 3, 1f));
+        Node n = db.get(0x0a0b0c0d).orElseThrow();
+        assertEquals(13, n.precisionBits());
+        assertEquals(2918, n.accuracyMeters(), 1); // the apps call this "2.9 km"
+
+        // The radio's stored node list drops precision_bits; it is read back from the blurred coordinates.
+        db.update(NodeInfo.newBuilder().setNum(HANDHELD)
+                .setPosition(Position.newBuilder()
+                        .setLatitudeI(blur(407512345, 13)).setLongitudeI(blur(-739954321, 13)))
+                .build());
+        assertEquals(13, db.get(Integer.toUnsignedLong(HANDHELD)).orElseThrow().precisionBits());
+        db.update(NodeInfo.newBuilder().setNum(HANDHELD)
+                .setPosition(Position.newBuilder().setLatitudeI(407512345).setLongitudeI(-739954321))
+                .build());
+        assertEquals(32, db.get(Integer.toUnsignedLong(HANDHELD)).orElseThrow().precisionBits());
+
+        assertEquals(45.6, Node.accuracyMeters(19), 0.1);
+        assertNull(Node.accuracyMeters(32), "exact");
+        assertNull(Node.accuracyMeters(0), "unknown (older firmware)");
+        assertNull(Node.accuracyMeters(null));
+    }
+
+    /** What the firmware does to a coordinate when the owner shares only {@code bits} bits of it. */
+    private static int blur(int coordinateI, int bits) {
+        return (coordinateI & (0xFFFFFFFF << (32 - bits))) + (1 << (31 - bits));
+    }
+
     private static MeshPacket packet(int from, PortNum port, ByteString payload, int hopStart, int hopLimit, float snr) {
         return MeshPacket.newBuilder()
                 .setFrom(from)

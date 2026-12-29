@@ -35,7 +35,7 @@ class WebPageTest {
         nodes.update(NodeInfo.newBuilder()
                 .setNum(0x11223344)
                 .setUser(User.newBuilder().setLongName("<b>Sneaky</b>"))
-                .setPosition(Position.newBuilder().setLatitudeI(407500000).setLongitudeI(-739900000))
+                .setPosition(Position.newBuilder().setLatitudeI(407500000).setLongitudeI(-739900000).setPrecisionBits(13))
                 .build());
         log.add(new MessageView(42, 1_766_000_000_000L, "!11223344", "<b>Sneaky</b>", "^all", "LongFast",
                 0, "LongFast", "hi </script><script>alert(1)</script>", false, false, false, false, 2));
@@ -45,6 +45,7 @@ class WebPageTest {
                 .then().statusCode(200)
                 .body(containsString("&lt;b&gt;Sneaky&lt;/b&gt;"))
                 .body(containsString("hi &lt;/script&gt;"))
+                .body(containsString("40.7500, -73.9900 ±2.9 km"))
                 .body(not(containsString("<b>Sneaky</b>")))
                 .body(containsString("\\u003cb>Sneaky")); // inline JSON can't close the script tag
     }

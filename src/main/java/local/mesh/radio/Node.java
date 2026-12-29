@@ -14,6 +14,8 @@ package local.mesh.radio;
  * @param latitude           degrees, or null if it has not shared a position
  * @param longitude          degrees, or null
  * @param altitude           metres, or null
+ * @param precisionBits      how many bits of the position the owner shares: 32 is exact, fewer means the
+ *                           position was snapped to the centre of a grid square; 0 or null if unknown
  * @param snr                SNR of the last packet heard from it, or null
  * @param lastHeard          epoch seconds, 0 if never heard directly
  * @param hopsAway           hops the last packet took to reach us, or null if unknown
@@ -35,6 +37,7 @@ public record Node(
         Double latitude,
         Double longitude,
         Integer altitude,
+        Integer precisionBits,
         Float snr,
         long lastHeard,
         Integer hopsAway,
@@ -60,4 +63,23 @@ public record Node(
     public boolean hasPosition() {
         return latitude != null && longitude != null;
     }
+
+    /**
+     * How far the real position may be from the reported one, in metres, or null if the position is exact
+     * or its precision is unknown. Half the grid square's height, as the Meshtastic apps show it:
+     * 13 bits is about 2.9 km, 16 about 364 m, 19 about 45 m.
+     */
+    public Double accuracyMeters() {
+        return accuracyMeters(precisionBits);
+    }
+
+    public static Double accuracyMeters(Integer precisionBits) {
+        if (precisionBits == null || precisionBits <= 0 || precisionBits >= 32) {
+            return null;
+        }
+        double cellDegrees = Math.pow(2, 32 - precisionBits) * 1e-7;
+        return cellDegrees * METRES_PER_DEGREE_LAT / 2;
+    }
+
+    private static final double METRES_PER_DEGREE_LAT = 111_320;
 }

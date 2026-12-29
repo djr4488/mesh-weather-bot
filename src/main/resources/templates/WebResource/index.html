@@ -24,7 +24,7 @@
       <span class="dot recent"></span> under 2 hr
       <span class="dot old"></span> older
       <span class="star">★</span> {meName}
-      <span class="muted">· many positions are approximate</span>
+      <label class="muted"><input type="checkbox" id="show-accuracy" checked> circles show how approximate a position is</label>
     </div>
   </section>
 
@@ -96,6 +96,7 @@
           <th data-sort="hw">Hardware</th>
           <th data-sort="role">Role</th>
           <th data-sort="batt">Battery</th>
+          <th data-sort="pos">Position</th>
           <th></th>
         </tr>
         </thead>
@@ -110,6 +111,7 @@
           <td class="c-hw">{n.hwText}</td>
           <td class="c-role">{n.roleText}</td>
           <td class="c-batt">{n.batteryText}</td>
+          <td class="c-pos mono">{n.positionText}</td>
           <td class="c-act">{#if n.id != meId}<button type="button" class="dm">DM</button>{/if}</td>
         </tr>
         {/for}
@@ -128,7 +130,7 @@
 <template id="row-tpl">
   <tr>
     <td class="c-name"></td><td class="c-id mono"></td><td class="c-hops"></td><td class="c-snr"></td>
-    <td class="c-heard"></td><td class="c-hw"></td><td class="c-role"></td><td class="c-batt"></td>
+    <td class="c-heard"></td><td class="c-hw"></td><td class="c-role"></td><td class="c-batt"></td><td class="c-pos mono"></td>
     <td class="c-act"><button type="button" class="dm">DM</button></td>
   </tr>
 </template>
