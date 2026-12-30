@@ -107,3 +107,9 @@ td.c-act button { border: 1px solid var(--line); background: #fff; border-radius
   .msg-panel { height: 70vh; }
 }
 #nodes td.c-pos { white-space: nowrap; }
+.m-status { font-size: 0.85em; margin-left: 4px; color: #6b7280; }
+.m-status[data-status="relayed"] { color: #2e7d4f; }
+.m-status[data-status="delivered"] { color: #1d6b3a; font-weight: 600; }
+.m-status[data-status="failed"] { color: #b42318; }
+.m-status[data-status="unconfirmed"] { color: #a15c07; }
+.m-signal { font-size: 0.85em; color: #6b7280; margin-left: 4px; }

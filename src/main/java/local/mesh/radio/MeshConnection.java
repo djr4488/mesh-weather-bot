@@ -17,6 +17,7 @@ import org.meshtastic.proto.MeshProtos.Data;
 import org.meshtastic.proto.MeshProtos.FromRadio;
 import org.meshtastic.proto.MeshProtos.Heartbeat;
 import org.meshtastic.proto.MeshProtos.MeshPacket;
+import org.meshtastic.proto.MeshProtos.Routing;
 import org.meshtastic.proto.MeshProtos.ToRadio;
 import org.meshtastic.proto.Portnums.PortNum;
 
@@ -67,6 +68,9 @@ public class MeshConnection {
 
     @Inject
     Event<MeshStatus> statusEvents;
+
+    @Inject
+    Event<DeliveryUpdate> deliveries;
 
     @Inject
     NodeDb nodes;
@@ -147,7 +151,7 @@ public class MeshConnection {
         send(ToRadio.newBuilder().setPacket(packet).build());
         // Let the rest of the app (message log, web page) see what we sent.
         textMessages.fireAsync(new TextMessage(myNodeNum, to, channel, text, id, Instant.now(),
-                false, false, null));
+                false, false, null, null, null));
     }
 
     /** meshtasticd drops idle API clients; a heartbeat keeps us connected. */
@@ -280,10 +284,16 @@ public class MeshConnection {
 
     private void handlePacket(MeshPacket p) {
         nodes.onPacket(p);
+        if (isDeliveryReport(p)) {
+            handleDeliveryReport(p);
+            return;
+        }
         if (!p.hasDecoded() || p.getDecoded().getPortnum() != PortNum.TEXT_MESSAGE_APP) {
             return;
         }
         long rxTime = Integer.toUnsignedLong(p.getRxTime());
+        // The radio reports 0 for both when it has no reading, e.g. for packets that came via MQTT.
+        boolean hasSignal = !p.getViaMqtt() && (p.getRxRssi() != 0 || p.getRxSnr() != 0f);
         TextMessage message = new TextMessage(
                 Integer.toUnsignedLong(p.getFrom()),
                 Integer.toUnsignedLong(p.getTo()),
@@ -293,9 +303,37 @@ public class MeshConnection {
                 rxTime == 0 ? Instant.now() : Instant.ofEpochSecond(rxTime),
                 p.getPkiEncrypted(),
                 p.getViaMqtt(),
-                p.getHopStart() > 0 ? Integer.valueOf(Math.max(0, p.getHopStart() - p.getHopLimit())) : null);
+                p.getHopStart() > 0 ? Integer.valueOf(Math.max(0, p.getHopStart() - p.getHopLimit())) : null,
+                hasSignal ? Float.valueOf(p.getRxSnr()) : null,
+                hasSignal && p.getRxRssi() != 0 ? Integer.valueOf(p.getRxRssi()) : null);
         // Async so a slow weather lookup never stalls the socket reader.
         textMessages.fireAsync(message);
+    }
+
+    /** A Routing packet addressed to us that answers one of our packets (ack, implicit ack or failure). */
+    private boolean isDeliveryReport(MeshPacket p) {
+        return p.hasDecoded()
+                && p.getDecoded().getPortnum() == PortNum.ROUTING_APP
+                && p.getDecoded().getRequestId() != 0
+                && Integer.toUnsignedLong(p.getTo()) == myNodeNum;
+    }
+
+    private void handleDeliveryReport(MeshPacket p) {
+        try {
+            Routing routing = Routing.parseFrom(p.getDecoded().getPayload());
+            if (routing.getVariantCase() != Routing.VariantCase.ERROR_REASON) {
+                return; // a traceroute reply, not about delivery
+            }
+            DeliveryUpdate update = new DeliveryUpdate(
+                    Integer.toUnsignedLong(p.getDecoded().getRequestId()),
+                    Integer.toUnsignedLong(p.getFrom()),
+                    routing.getErrorReason().name());
+            LOG.debugf("Delivery report for packet %d from %s: %s",
+                    update.packetId(), Node.idOf(update.from()), update.error());
+            deliveries.fireAsync(update);
+        } catch (InvalidProtocolBufferException e) {
+            LOG.debugf("Unreadable routing packet: %s", e.getMessage());
+        }
     }
 
     /** LONG_FAST -> LongFast, the name the apps show for a primary channel with no name. */

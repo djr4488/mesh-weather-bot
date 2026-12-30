@@ -48,6 +48,8 @@
           <time class="m-time" data-clock="{m.time}"></time>
           <span class="m-who">{#if m.outgoing}you → {m.toName}{#else}{m.fromName}{#if m.direct} → you{/if}{/if}</span>
           <span class="m-where">{#if m.direct}{#if m.secure}🔒 {/if}DM{#else}{m.channelName}{/if}{#if m.viaMqtt} · via MQTT{/if}</span>
+          {#if m.signalText}<span class="m-signal" title="For relayed messages the signal is from the last node that relayed it to you, not from the sender">{m.signalText}</span>{/if}
+          {#if m.outgoing}<span class="m-status" data-status="{m.delivery}"{#if m.deliveryNote} data-note="{m.deliveryNote}"{/if}></span>{/if}
         </div>
         <div class="m-text">{m.text}</div>
       </li>
@@ -123,7 +125,7 @@
 
 <template id="msg-tpl">
   <li class="msg">
-    <div class="m-head"><time class="m-time"></time> <span class="m-who"></span> <span class="m-where"></span></div>
+    <div class="m-head"><time class="m-time"></time> <span class="m-who"></span> <span class="m-where"></span> <span class="m-signal" title="For relayed messages the signal is from the last node that relayed it to you, not from the sender"></span> <span class="m-status"></span></div>
     <div class="m-text"></div>
   </li>
 </template>

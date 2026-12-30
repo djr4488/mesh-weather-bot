@@ -43,3 +43,6 @@ nb-configuration.xml
 /.quarkus/cli/plugins/
 # TLS Certificates
 .certs/
+
+# Message history written by a local run (on the Pi it lives in /opt/mesh-weather-bot/data)
+data/

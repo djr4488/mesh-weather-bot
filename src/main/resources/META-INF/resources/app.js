@@ -298,6 +298,43 @@
     list.scrollTop = list.scrollHeight;
   }));
 
+  // Delivery status of messages we sent. Channel messages can only be "relayed" (another node rebroadcast
+  // them); only DMs can be "delivered" (the recipient's node acknowledged them).
+  const DELIVERY = {
+    sending: ['sending…', 'Waiting to hear from the radio'],
+    relayed: ['✓ relayed', 'Another node rebroadcast it, so it got out onto the mesh. Nobody confirms reading channel messages.'],
+    relayedDm: ['✓ relayed, waiting for delivery…', 'Another node passed it along; waiting for the recipient to confirm'],
+    delivered: ['✓✓ delivered', "The recipient's node confirmed it arrived"],
+    failed: ['✗ failed', 'The radio gave up'],
+    unconfirmed: ['? no confirmation', 'The radio never reported back (perhaps the connection dropped)'],
+  };
+  function renderStatus(span, status, note, direct) {
+    if (!span) return;
+    span.dataset.status = status || '';
+    if (note) span.dataset.note = note; else delete span.dataset.note;
+    const entry = DELIVERY[status === 'relayed' && direct ? 'relayedDm' : status];
+    if (!entry) { span.textContent = ''; span.removeAttribute('title'); return; }
+    span.textContent = status === 'failed' && note ? '✗ ' + note : entry[0];
+    span.title = entry[1];
+  }
+  $$('.msg .m-status', list).forEach(s =>
+    renderStatus(s, s.dataset.status, s.dataset.note, s.closest('.msg').dataset.kind === 'dm'));
+  function updateDelivery(d) {
+    const li = list.querySelector('[data-key="' + CSS.escape(d.key) + '"]');
+    if (li) renderStatus($('.m-status', li), d.status, d.note, li.dataset.kind === 'dm');
+  }
+
+  // Same wording as MessageFormats.signalText on the server.
+  function signalText(v) {
+    if (v.outgoing) return '';
+    const parts = [];
+    if (v.hops != null) parts.push(v.hops === 0 ? 'direct' : v.hops + (v.hops === 1 ? ' hop' : ' hops'));
+    let lastLeg = v.hops != null && v.hops > 0 ? 'last leg ' : '';
+    if (v.snr != null) { parts.push(lastLeg + 'SNR ' + v.snr.toFixed(1) + ' dB'); lastLeg = ''; }
+    if (v.rssi != null) parts.push(lastLeg + 'RSSI ' + v.rssi + ' dBm');
+    return parts.join(' · ');
+  }
+
   function appendMessage(v) {
     const key = v.fromId + ':' + v.id;
     if (list.querySelector('[data-key="' + CSS.escape(key) + '"]')) return;
@@ -316,6 +353,10 @@
     $('.m-who', li).textContent = v.outgoing ? 'you → ' + v.toName : v.fromName + (v.direct ? ' → you' : '');
     $('.m-where', li).textContent = (v.direct ? (v.secure ? '🔒 DM' : 'DM') : v.channelName) + (v.viaMqtt ? ' · via MQTT' : '');
     $('.m-text', li).textContent = v.text;
+    const signal = $('.m-signal', li);
+    signal.textContent = signalText(v);
+    signal.hidden = !signal.textContent;
+    if (v.outgoing) renderStatus($('.m-status', li), v.delivery, v.deliveryNote, v.direct);
     li.hidden = !tabMatches(li);
     list.append(li);
     if (nearBottom || v.outgoing) list.scrollTop = list.scrollHeight;
@@ -433,6 +474,7 @@
       updateHeader();
     });
     es.addEventListener('msg', e => appendMessage(JSON.parse(e.data)));
+    es.addEventListener('delivery', e => updateDelivery(JSON.parse(e.data)));
     es.addEventListener('status', e => setStatus(JSON.parse(e.data)));
     es.onerror = () => {
       const conn = $('#conn');
