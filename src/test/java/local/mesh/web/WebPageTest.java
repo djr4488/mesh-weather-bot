@@ -4,6 +4,7 @@ import io.quarkus.test.junit.QuarkusTest;
 import io.restassured.http.ContentType;
 import jakarta.inject.Inject;
 import local.mesh.radio.NodeDb;
+import local.mesh.radio.StatusNote;
 import org.junit.jupiter.api.Test;
 import org.meshtastic.proto.MeshProtos.NodeInfo;
 import org.meshtastic.proto.MeshProtos.Position;
@@ -23,6 +24,9 @@ class WebPageTest {
 
     @Inject
     MessageLog log;
+
+    @Inject
+    StatusLog statusLog;
 
     @Test
     void loginRequired() {
@@ -66,11 +70,41 @@ class WebPageTest {
     }
 
     @Test
+    void statusLogListsNotesAndThrottlesOwnTelemetry() {
+        long t = System.currentTimeMillis();
+        statusLog.add(new StatusNote(t, StatusNote.MESH, 0x11223344, "telemetry", "battery 94%", "direct · SNR -12.0 dB"));
+        // our own telemetry: meshtasticd repeats it every minute; only the first in 10 minutes is kept
+        statusLog.add(new StatusNote(t, StatusNote.MINE, 0, "radio stats", "sent 1 · first", null));
+        statusLog.add(new StatusNote(t + 60_000, StatusNote.MINE, 0, "radio stats", "sent 2 · repeat", null));
+
+        given().auth().preemptive().basic("mesh", "test-password")
+                .when().get("/api/status-log")
+                .then().statusCode(200)
+                .body(containsString("\"nodeId\":\"!11223344\""))
+                .body(containsString("battery 94%"))
+                .body(containsString("sent 1 · first"))
+                .body(not(containsString("sent 2 · repeat")));
+    }
+
+    @Test
+    void tracerouteValidation() {
+        trace("{\"to\":\"nope\"}").statusCode(400).body(equalTo("Not a node id"));
+        trace("{\"to\":\"!1234abcd\"}").statusCode(503); // no radio in tests
+    }
+
+    @Test
     void sendNeedsJson() {
         given().auth().preemptive().basic("mesh", "test-password")
                 .contentType(ContentType.URLENC).formParam("to", "ch:0").formParam("text", "hi")
                 .when().post("/send")
                 .then().statusCode(415);
+    }
+
+    private static io.restassured.response.ValidatableResponse trace(String json) {
+        return given().auth().preemptive().basic("mesh", "test-password")
+                .contentType(ContentType.JSON).body(json)
+                .when().post("/traceroute")
+                .then();
     }
 
     private static io.restassured.response.ValidatableResponse send(String json) {

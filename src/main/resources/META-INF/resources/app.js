@@ -125,7 +125,10 @@
       const b = el('button', 'Send DM', 'dm');
       b.type = 'button';
       b.addEventListener('click', () => { setDest('node:' + n.id); $('#text').focus(); });
-      div.append(b);
+      const t = el('button', 'Traceroute', 'trace');
+      t.type = 'button';
+      t.addEventListener('click', () => traceroute(n.id));
+      div.append(b, document.createTextNode(' '), t);
     }
     return div;
   }
@@ -250,8 +253,13 @@
     const tr = e.target.closest('tr');
     if (!tr) return;
     if (e.target.closest('button.dm')) {
+      showTab('all');
       setDest('node:' + tr.dataset.id);
       $('#text').focus();
+      return;
+    }
+    if (e.target.closest('button.trace')) {
+      traceroute(tr.dataset.id);
       return;
     }
     const m = markers.get(tr.dataset.id);
@@ -291,12 +299,19 @@
     return li.dataset.kind === 'ch' && 'ch:' + li.dataset.channel === activeTab;
   }
   function applyTab() { $$('.msg', list).forEach(li => { li.hidden = !tabMatches(li); }); }
-  $$('#tabs button').forEach(b => b.addEventListener('click', () => {
-    activeTab = b.dataset.tab;
-    $$('#tabs button').forEach(x => x.classList.toggle('active', x === b));
+  // The Status tab swaps the message list and compose box for the status list and traceroute box.
+  function showTab(tab) {
+    activeTab = tab;
+    $$('#tabs button').forEach(x => x.classList.toggle('active', x.dataset.tab === tab));
+    const status = tab === 'status';
+    list.hidden = status;
+    $('#compose').hidden = status;
+    $('#status-view').hidden = !status;
+    if (status) { statusList.scrollTop = statusList.scrollHeight; return; }
     applyTab();
     list.scrollTop = list.scrollHeight;
-  }));
+  }
+  $$('#tabs button').forEach(b => b.addEventListener('click', () => showTab(b.dataset.tab)));
 
   // Delivery status of messages we sent. Channel messages can only be "relayed" (another node rebroadcast
   // them); only DMs can be "delivered" (the recipient's node acknowledged them).
@@ -461,6 +476,66 @@
     updateCounter();
   });
 
+  // ---------- status tab ----------
+  const statusList = $('#status-list');
+  const kindBoxes = $$('.status-tools input[data-kind]');
+  const KIND_LABEL = { mine: 'my node', mesh: 'node', trace: 'trace', conn: 'link' };
+  const kindShown = k => kindBoxes.some(b => b.dataset.kind === k && b.checked);
+  function appendStatus(e) {
+    const empty = $('.empty', statusList);
+    if (empty) empty.remove();
+    const nearBottom = statusList.scrollHeight - statusList.scrollTop - statusList.clientHeight < 60;
+    const li = el('li', null, 'st st-' + e.kind);
+    li.dataset.kind = e.kind;
+    const head = el('div', null, 'st-head');
+    head.append(el('time', clock(e.time), 'm-time'), el('span', KIND_LABEL[e.kind] || e.kind, 'st-kind'));
+    if (e.nodeName) {
+      const who = el('span', e.nodeName, 'm-who');
+      if (e.nodeId) who.title = e.nodeId;
+      head.append(who);
+    }
+    head.append(el('span', e.what, 'st-what'));
+    if (e.signal) head.append(el('span', e.signal, 'm-signal'));
+    li.append(head, el('div', e.text, 'st-text'));
+    li.hidden = !kindShown(e.kind);
+    statusList.append(li);
+    while (statusList.children.length > 500) statusList.firstElementChild.remove();
+    if (nearBottom) statusList.scrollTop = statusList.scrollHeight;
+  }
+  kindBoxes.forEach(b => b.addEventListener('change', () => {
+    $$('.st', statusList).forEach(li => { li.hidden = !kindShown(li.dataset.kind); });
+  }));
+  async function loadStatus() {
+    try {
+      const res = await fetch('/api/status-log');
+      if (res.ok) (await res.json()).forEach(appendStatus);
+    } catch (err) { /* the live stream still brings new lines */ }
+  }
+
+  const traceInput = $('#trace-input');
+  const traceError = $('#trace-error');
+  async function traceroute(id) {
+    showTab('status');
+    traceError.textContent = '';
+    try {
+      const res = await fetch('/traceroute', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ to: id }),
+      });
+      if (!res.ok) traceError.textContent = await res.text();
+    } catch (err) {
+      traceError.textContent = 'Could not reach the Pi: ' + err.message;
+    }
+  }
+  $('#trace-form').addEventListener('submit', e => {
+    e.preventDefault();
+    const m = traceInput.value.match(/!?([0-9a-f]{8})\b/i);
+    if (!m) { traceError.textContent = 'Pick a node from the list or type its !id'; return; }
+    traceInput.value = '';
+    traceroute('!' + m[1].toLowerCase());
+  });
+
   // ---------- live updates ----------
   function connectEvents() {
     const es = new EventSource('/events');
@@ -476,6 +551,7 @@
     es.addEventListener('msg', e => appendMessage(JSON.parse(e.data)));
     es.addEventListener('delivery', e => updateDelivery(JSON.parse(e.data)));
     es.addEventListener('status', e => setStatus(JSON.parse(e.data)));
+    es.addEventListener('diag', e => appendStatus(JSON.parse(e.data)));
     es.onerror = () => {
       const conn = $('#conn');
       conn.classList.add('off');
@@ -503,5 +579,5 @@
     nodes.forEach(upsertMarker); // recolor markers and circles as nodes age
     if (only24h.checked) filterAll();
   }, 30000);
-  connectEvents();
+  loadStatus().then(connectEvents); // load history first so live lines land after it
 })();

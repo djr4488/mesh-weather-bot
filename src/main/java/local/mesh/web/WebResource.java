@@ -45,6 +45,10 @@ public class WebResource {
     public record SendRequest(String to, String text) {
     }
 
+    /** Body of POST /traceroute: the node id to trace, e.g. "!1234abcd". */
+    public record TraceRequest(String to) {
+    }
+
     @Inject
     MeshConnection mesh;
 
@@ -53,6 +57,9 @@ public class WebResource {
 
     @Inject
     MessageLog messages;
+
+    @Inject
+    StatusLog statusLog;
 
     @Inject
     LiveEvents live;
@@ -97,6 +104,43 @@ public class WebResource {
     @Produces(MediaType.APPLICATION_JSON)
     public List<Node> nodeList() {
         return nodes.all();
+    }
+
+    @GET
+    @Path("api/status-log")
+    @Produces(MediaType.APPLICATION_JSON)
+    public List<StatusLog.Entry> statusLog() {
+        return statusLog.recent();
+    }
+
+    @POST
+    @Path("traceroute")
+    @Consumes(MediaType.APPLICATION_JSON)
+    @Produces(MediaType.TEXT_PLAIN)
+    public Response traceroute(TraceRequest request) {
+        long dest;
+        try {
+            dest = Node.numOf(request == null || request.to() == null ? "" : request.to());
+        } catch (NumberFormatException e) {
+            return bad("Not a node id");
+        }
+        if (dest == mesh.myNodeNum()) {
+            return bad("That is this node");
+        }
+        if (!mesh.isReady()) {
+            return Response.status(Response.Status.SERVICE_UNAVAILABLE)
+                    .entity("Not connected to the node right now; try again in a moment").build();
+        }
+        try {
+            mesh.sendTraceroute(dest);
+        } catch (IllegalStateException e) {
+            return Response.status(429).entity(e.getMessage()).build();
+        } catch (IOException e) {
+            return Response.status(Response.Status.SERVICE_UNAVAILABLE)
+                    .entity("Could not send: " + e.getMessage()).build();
+        }
+        LOG.infof("Web traceroute to %s", Node.idOf(dest));
+        return Response.accepted("Traceroute sent").build();
     }
 
     @POST

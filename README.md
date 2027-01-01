@@ -7,6 +7,24 @@ one-line forecast from the National Weather Service:
 Austin TX now 34F Cloudy NW 10mph | Tonight L25 Chance Light Snow 40% | Mon H41 Sunny
 ```
 
+It also answers `alerts` with active NWS **warnings** within 25 miles:
+
+```
+⚠ Tornado Warning til 8:54a, ~12mi NW; Svr Tstorm Warning til 9:15a, ~here. Near 78701 Austin TX
+```
+
+| DM | Answers with |
+|---|---|
+| `alerts` or `alerts loc` | warnings near the sender's node position (as their node reports it) |
+| `alerts zip 78701` | warnings near that zip |
+| `alerts all`, `alerts all zip 78701` | warnings and watches |
+| `alerts help` | usage |
+
+Warnings with an outline (tornado, severe thunderstorm, flash flood) are measured to their nearest
+edge; county-wide alerts (most watches, winter storms) count if they cover a county within the
+radius. A "~" means the location is approximate: a zip's centre, or a node sharing a blurred position.
+Several of the same event show as the nearest one plus a count. Advisories are not included.
+
 It talks to `meshtasticd` over its TCP API (port 4403, the same one the CLI uses) using the
 Meshtastic protobufs in `src/main/proto` (from meshtastic/protobufs tag v2.7.26, GPL-3.0).
 
@@ -16,9 +34,10 @@ a sortable node list, live public-channel and DM messages, and a box to send mes
 ## Behaviour
 
 - Only **direct messages** to the node are answered; channel messages are ignored.
-- Anything that isn't a weather command is ignored, so people can still DM you normally.
+- Anything that isn't a `weather` or `alerts` command is ignored, so people can still DM you normally.
 - `weather` with no zip replies with usage help.
-- One request per node every 30 s; forecasts cached per zip for 15 min.
+- One request per node every 30 s (weather and alerts together); forecasts cached per zip for 15 min,
+  alerts per state for 2 min.
 - Requests older than 10 min (e.g. queued while the bot was down) are skipped.
 
 All of these are set in `src/main/resources/application.properties`.
@@ -66,7 +85,14 @@ in `/opt/mesh-weather-bot/config/`.
 - **Map:** nodes that share a position, coloured by when they were last heard; click one for
   details and a *Send DM* button. Many positions are deliberately blurred by their owners.
 - **Messages:** tabs for all, each channel, and DMs. Click a message to reply to its sender
-  privately. History is kept in memory (last 500), so it starts empty after a restart.
+  privately. The last 48 hours are saved to `data/messages.json` and survive a restart.
+- **Status:** a tab with what the radio does besides text: your node's own telemetry and radio
+  stats (packets sent/received/bad, noise floor; at most one line per kind every 10 min), other
+  nodes' telemetry, positions and node info with the signal they arrived at, and connection
+  events. Kept in memory only (last 500 lines).
+- **Traceroute:** *Trace* in the node table, *Traceroute* in a map popup, or the box on the Status
+  tab. Shows the path both ways with the SNR at each hop, like `meshtastic --traceroute`, without
+  stopping the bot. The radio allows one every 30 s.
 - **Send:** the coloured label always shows where a message goes: orange = public channel,
   blue = private DM, yellow = DM to a node with no key (readable by anyone with the channel key).
 - **Nodes:** every known node, including ones with no position. Click a column to sort, a row
